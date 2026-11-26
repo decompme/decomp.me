@@ -6,6 +6,9 @@ x-backend-base: &backend-base
     - docker.prod.env
     - backend.prod.env
   restart: unless-stopped
+  environment:
+    CROMPER_URL: http://cromper-proxy:8888
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   healthcheck:
     test: [ "CMD", "wget", "-q", "--spider", "http://localhost:8000/api/healthz" ]
     interval: 15s
@@ -68,6 +71,26 @@ x-cromper-base: &cromper-base
     - decompme
 
 services:
+  redis:
+    image: redis:8.2.11-alpine
+    command:
+      [
+        "redis-server",
+        "--save", "",
+        "--appendonly", "no",
+        "--maxmemory", "512mb",
+        "--maxmemory-policy", "allkeys-lru",
+      ]
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - decompme
+
   cromper-orange:
     <<: *cromper-base
     image: ghcr.io/decompme/decompme-cromper:${CROMPER_ORANGE_TAG:-latest}
@@ -95,8 +118,6 @@ services:
   backend-blue:
     <<: *backend-base
     image: ghcr.io/decompme/decompme-backend:${BLUE_TAG:-latest}
-    environment:
-      CROMPER_URL: http://cromper-proxy:8888
 
   frontend-blue:
     <<: *frontend-base
@@ -108,8 +129,6 @@ services:
   backend-green:
     <<: *backend-base
     image: ghcr.io/decompme/decompme-backend:${GREEN_TAG:-latest}
-    environment:
-      CROMPER_URL: http://cromper-proxy:8888
 
   frontend-green:
     <<: *frontend-base
