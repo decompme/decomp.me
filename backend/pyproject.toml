@@ -28,6 +28,7 @@ dependencies = [
     "psycopg2-binary>=2.9.12",
     "PyGithub>=2.10.0",
     "pyyaml>=6.0.3",
+    "redis>=5.2.1",
     "requests>=2.34.2",
     "responses==0.26.3",
     "sentry-sdk>=2.73.0",

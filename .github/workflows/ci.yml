@@ -142,6 +142,11 @@ jobs:
         run: |
           timeout 120s python3 deploy.py ensure
 
+      - name: Test scratch creation limits against Redis
+        run: |
+          docker compose -f docker-compose.prod.yaml exec -T backend-blue \
+            sh -ec ': "${REDIS_URL:?}"; .venv/bin/python manage.py test coreapp.tests.test_rate_limits'
+
       - name: Deploy purple cromper slot
         run: python3 deploy.py deploy-cromper --no-pull latest purple
 

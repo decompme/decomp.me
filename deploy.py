@@ -309,7 +309,7 @@ def ensure_infra(env):
     if cromper_slot not in CROMPER_SLOTS:
         raise SystemExit("CROMPER_ACTIVE_SLOT is missing or invalid")
     write_cromper_upstream(cromper_slot)
-    ensure_services(["postgres", f"cromper-{cromper_slot}"], env)
+    ensure_services(["postgres", "redis", f"cromper-{cromper_slot}"], env)
     wait_for_healthy(f"cromper-{cromper_slot}", env)
     ensure_services(["cromper-proxy", "certbot"], env)
     wait_for_healthy("cromper-proxy", env)

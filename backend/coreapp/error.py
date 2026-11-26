@@ -4,6 +4,7 @@ from typing import Any
 from rest_framework.response import Response
 from rest_framework.status import (
     HTTP_400_BAD_REQUEST,
+    HTTP_429_TOO_MANY_REQUESTS,
     HTTP_500_INTERNAL_SERVER_ERROR,
 )
 from rest_framework.views import exception_handler
@@ -36,6 +37,22 @@ class AssemblyError(ServiceError):
 
     status_code = HTTP_400_BAD_REQUEST
     code = "Assembler"
+
+
+class ScratchCreationLimitExceeded(ServiceError):
+    status_code = HTTP_429_TOO_MANY_REQUESTS
+    code = "scratch_creation_limit_exceeded"
+
+    def __init__(self, limit: int, window_seconds: int, retry_after: int):
+        self.retry_after = max(1, retry_after)
+        if window_seconds % 60 == 0:
+            window = f"{window_seconds // 60} minutes"
+        else:
+            window = f"{window_seconds} seconds"
+        super().__init__(
+            f"Scratch creation limit of {limit} per {window} reached. "
+            f"Try again in {self.retry_after} seconds."
+        )
 
 
 def custom_exception_handler(exc: Exception, context: Any) -> Response | None:

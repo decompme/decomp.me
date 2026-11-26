@@ -37,6 +37,12 @@ You can CTRL+C to stop tailing logs. If you want to stop the processes then runn
 
 Compiler assets are managed by cromper. The download script processes all platforms by default; set a platform's `ENABLE_<PLATFORM>_SUPPORT` variable to `NO` to skip its compiler assets.
 
+Both Compose environments start a private Redis service for scratch creation limits. Production deployments and rollbacks can proceed while Redis is unhealthy. Redis is disposable for this feature; it has no published port or persistent volume. One counter per IP covers a 3600-second window starting at the first attempt. The default limit is 10 for anonymous requests and 100 for requests authenticated with GitHub. Login and logout change the applicable limit immediately and preserve the count. Set `REDIS_URL` in the environment used for Compose interpolation (or export it before running Compose) to override `redis://redis:6379/0`.
+
+The backend limits both `POST /api/scratch` and the scratch fork action, before body validation or fork lookup. Each request to either creation path consumes one unit when a trustworthy IP is available, including invalid payloads and attempts that later fail. Missing/invalid client IPs and Redis errors fail open. Limits can be tuned with `SCRATCH_CREATE_ANONYMOUS_LIMIT`, `SCRATCH_CREATE_AUTHENTICATED_LIMIT`, and `SCRATCH_CREATE_WINDOW_SECONDS`. Redis connect and operation timeouts default to 0.1 seconds via `REDIS_TIMEOUT_SECONDS`.
+
+On production requests, nginx's trusted Cloudflare RealIP configuration sets `$remote_addr` to the visitor address and overwrites `X-Real-IP` with that value on the API proxy path. Django validates only this single IP value with Python's `ipaddress` module; it ignores `X-Forwarded-For` for quota identity. Production backend containers are private to the Compose network, so clients cannot bypass nginx to supply their own trusted header.
+
 To download assets for only one platform, pass its name with `--platforms`:
 
 ```bash
