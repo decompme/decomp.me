@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import zipfile
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -15,13 +16,14 @@ from django.db.models.functions import Cast
 from django.db.models.query import QuerySet
 from django.http import HttpResponse, QueryDict
 from django.utils.decorators import method_decorator
+from django.utils.http import http_date
 from rest_framework import filters, mixins, serializers, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
-from ..compiler_utils import filter_compiler_flags
+from ..compiler_utils import Compiler, Platform, filter_compiler_flags
 from ..cromper_client import (
     CromperBusyError,
     CromperError,
@@ -46,7 +48,7 @@ from ..serializers import (
     ScratchSerializer,
     TerseScratchSerializer,
 )
-from ..wrapper_result import CompilationResult, DiffResult
+from ..wrapper_result import AssemblyResult, CompilationResult, DiffResult
 
 logger = logging.getLogger(__name__)
 
@@ -96,22 +98,41 @@ def cache_object(platform_arch: str, file: File[Any]) -> Assembly:
     return assembly
 
 
+# Snapshot lazy ORM relations before passing values to Cromper.
+@dataclass(frozen=True)
+class CompileInputs:
+    compiler_id: str
+    compiler_flags: str
+    source_code: str
+    context: str
+    diff_label: str
+    libraries: list[dict[str, str]]
+
+
+def get_compile_inputs(scratch: Scratch, context: str | None = None) -> CompileInputs:
+    scratch_context = (
+        scratch.context_fk.text if context is None and scratch.context_fk else context
+    ) or ""
+    return CompileInputs(
+        compiler_id=scratch.compiler,
+        compiler_flags=scratch.compiler_flags,
+        source_code=scratch.source_code,
+        context=scratch_context,
+        diff_label=scratch.diff_label,
+        libraries=[lib.to_json() for lib in scratch.libraries],
+    )
+
+
 def compile_scratch(scratch: Scratch, context: str | None = None) -> CompilationResult:
+    inputs = get_compile_inputs(scratch, context)
     try:
-        scratch_context = (
-            scratch.context_fk.text
-            if context is None and scratch.context_fk
-            else context
-        ) or ""
-        libraries = [lib.to_json() for lib in scratch.libraries]
-        cromper_client = get_cromper_client()
-        return cromper_client.compile_code(
-            compiler_id=scratch.compiler,
-            compiler_flags=scratch.compiler_flags,
-            code=scratch.source_code,
-            context=scratch_context,
-            function=scratch.diff_label,
-            libraries=libraries,
+        return get_cromper_client().compile_code(
+            compiler_id=inputs.compiler_id,
+            compiler_flags=inputs.compiler_flags,
+            code=inputs.source_code,
+            context=inputs.context,
+            function=inputs.diff_label,
+            libraries=inputs.libraries,
         )
     except (CromperError, APIException) as e:
         if isinstance(e, CromperBusyError):
@@ -124,18 +145,35 @@ def compile_scratch(scratch: Scratch, context: str | None = None) -> Compilation
         return CompilationResult(b"", str(e))
 
 
+@dataclass(frozen=True)
+class DiffInputs:
+    platform_id: str
+    target_elf: bytes
+    diff_label: str
+    diff_flags: list[str]
+
+
+def get_diff_inputs(scratch: Scratch) -> DiffInputs:
+    return DiffInputs(
+        platform_id=scratch.platform,
+        target_elf=bytes(scratch.target_assembly.elf_object),
+        diff_label=scratch.diff_label,
+        diff_flags=scratch.diff_flags,
+    )
+
+
 def diff_compilation(
     scratch: Scratch,
     compilation: CompilationResult,
 ) -> DiffResult:
+    inputs = get_diff_inputs(scratch)
     try:
-        cromper_client = get_cromper_client()
-        return cromper_client.diff(
-            platform_id=scratch.platform,
-            target_elf=bytes(scratch.target_assembly.elf_object),
+        return get_cromper_client().diff(
+            platform_id=inputs.platform_id,
+            target_elf=inputs.target_elf,
             compiled_elf=compilation.elf_object,
-            diff_label=scratch.diff_label,
-            diff_flags=scratch.diff_flags,
+            diff_label=inputs.diff_label,
+            diff_flags=inputs.diff_flags,
         )
     except CromperError as e:
         if isinstance(e, CromperBusyError):
@@ -222,50 +260,118 @@ def update_needs_recompile(partial: dict[str, Any]) -> bool:
     return False
 
 
-def create_scratch(data: dict[str, Any]) -> Scratch:
+@dataclass(frozen=True)
+class CreateScratchInputs:
+    compiler: Compiler
+    platform: Platform
+    target_asm: str
+    target_obj: File[Any] | None
+    context: str
+    diff_label: str
+    source_code: str | None
+    compiler_flags: str
+    diff_flags: list[str]
+    preset_id: str | None
+    name: str
+    libraries: list[Library]
+
+
+def validate_create_request(data: dict[str, Any]) -> CreateScratchInputs:
+    """Run serializer and metadata validation in the sync thread."""
     create_ser = ScratchCreateSerializer(data=data)
     create_ser.is_valid(raise_exception=True)
-    data = create_ser.validated_data
+    validated = create_ser.validated_data
 
-    cromper_client = get_cromper_client()
     try:
-        compiler = cromper_client.get_compiler_by_id(data["compiler"])
+        compiler = get_cromper_client().get_compiler_by_id(validated["compiler"])
     except ValueError as e:
         raise APIException(str(e))
 
-    platform = data.get("platform", compiler.platform)
+    platform: Platform = validated.get("platform", compiler.platform)
+    diff_label: str = validated.get("diff_label", "")
 
-    target_asm: str = data.get("target_asm", "")
-    target_obj: File[Any] | None = data.get("target_obj")
-    context: str = data["context"]
-    diff_label: str = data.get("diff_label", "")
+    preset_id: str | None = None
+    if validated.get("preset"):
+        preset: Preset = validated["preset"]
+        preset_id = str(preset.id)
 
-    if target_obj:
-        asm = None
-        assembly = cache_object(platform.arch, target_obj)
+    return CreateScratchInputs(
+        compiler=compiler,
+        platform=platform,
+        target_asm=validated.get("target_asm", ""),
+        target_obj=validated.get("target_obj"),
+        context=validated["context"],
+        diff_label=diff_label,
+        source_code=validated.get("source_code"),
+        compiler_flags=filter_compiler_flags(validated.get("compiler_flags", "")),
+        diff_flags=validated.get("diff_flags", []),
+        preset_id=preset_id,
+        name=validated.get("name", diff_label) or "Untitled",
+        libraries=[
+            Library(**lib) if isinstance(lib, dict) else lib
+            for lib in validated["libraries"]
+        ],
+    )
+
+
+def get_or_create_assembly(asm: Asm | None, asm_result: AssemblyResult) -> Assembly:
+    assembly, _ = Assembly.objects.get_or_create(
+        hash=asm_result.hash,
+        defaults={
+            "arch": asm_result.arch,
+            "elf_object": asm_result.elf_object,
+            "source_asm": asm,
+        },
+    )
+    return assembly
+
+
+def save_new_scratch(
+    inputs: CreateScratchInputs, assembly: Assembly, source_code: str | None
+) -> Scratch:
+    ser = ScratchSerializer(
+        data={
+            "name": inputs.name,
+            "compiler": inputs.compiler.id,
+            "compiler_flags": inputs.compiler_flags,
+            "diff_flags": inputs.diff_flags,
+            "preset": inputs.preset_id,
+            "context": inputs.context,
+            "diff_label": inputs.diff_label,
+            "source_code": source_code,
+        }
+    )
+    ser.is_valid(raise_exception=True)
+    return ser.save(
+        target_assembly=assembly,
+        platform=inputs.platform.id,
+        libraries=inputs.libraries,
+    )
+
+
+def create_scratch(data: dict[str, Any]) -> Scratch:
+    inputs = validate_create_request(data)
+
+    asm: Asm | None = None
+    if inputs.target_obj:
+        assembly = cache_object(inputs.platform.arch, inputs.target_obj)
     else:
-        asm = get_db_asm(target_asm)
-        asm_result = cromper_client.assemble_asm(platform.id, asm)
+        asm = get_db_asm(inputs.target_asm)
+        asm_result = get_cromper_client().assemble_asm(inputs.platform.id, asm)
+        assembly = get_or_create_assembly(asm, asm_result)
 
-        assembly, _ = Assembly.objects.get_or_create(
-            hash=asm_result.hash,
-            defaults={
-                "arch": asm_result.arch,
-                "elf_object": asm_result.elf_object,
-                "source_asm": asm,
-            },
+    source_code = inputs.source_code
+    if asm is not None and not source_code:
+        default_source_code = (
+            f"void {inputs.diff_label or 'func'}(void) {{\n    // ...\n}}\n"
         )
-
-    source_code = data.get("source_code")
-    if asm and not source_code:
-        default_source_code = f"void {diff_label or 'func'}(void) {{\n    // ...\n}}\n"
         try:
-            source_code = cromper_client.decompile(
-                platform_id=platform.id,
-                compiler_id=compiler.id,
+            source_code = get_cromper_client().decompile(
+                platform_id=inputs.platform.id,
+                compiler_id=inputs.compiler.id,
                 asm=asm.data,
                 default_source_code=default_source_code,
-                context=context,
+                context=inputs.context,
             )
         except CromperError:
             logger.warning(
@@ -275,40 +381,7 @@ def create_scratch(data: dict[str, Any]) -> Scratch:
             )
             source_code = default_source_code
 
-    compiler_flags = data.get("compiler_flags", "")
-    compiler_flags = filter_compiler_flags(compiler_flags)
-
-    diff_flags = data.get("diff_flags", [])
-
-    preset_id: str | None = None
-    if data.get("preset"):
-        preset: Preset = data["preset"]
-        preset_id = str(preset.id)
-
-    name = data.get("name", diff_label) or "Untitled"
-
-    libraries = [
-        Library(**lib) if isinstance(lib, dict) else lib for lib in data["libraries"]
-    ]
-
-    ser = ScratchSerializer(
-        data={
-            "name": name,
-            "compiler": compiler.id,
-            "compiler_flags": compiler_flags,
-            "diff_flags": diff_flags,
-            "preset": preset_id,
-            "context": context,
-            "diff_label": diff_label,
-            "source_code": source_code,
-        }
-    )
-    ser.is_valid(raise_exception=True)
-    scratch = ser.save(
-        target_assembly=assembly,
-        platform=platform.id,
-        libraries=libraries,
-    )
+    scratch = save_new_scratch(inputs, assembly, source_code)
 
     compile_scratch_update_score(scratch)
 
@@ -326,6 +399,152 @@ class ScratchPagination(SafeCursorPagination):
     max_page_size = 100
 
 
+def get_scratch_data(scratch: Scratch, request: Request) -> dict[str, Any]:
+    return ScratchSerializer(scratch, context={"request": request}).data
+
+
+def get_claimable_scratch_data(scratch: Scratch, request: Request) -> dict[str, Any]:
+    return ClaimableScratchSerializer(scratch, context={"request": request}).data
+
+
+@dataclass(frozen=True)
+class CompilePartial:
+    scratch_context: str | None
+    include_objects: bool
+
+
+def apply_compile_partial(scratch: Scratch, data: Any) -> CompilePartial:
+    """Apply overrides without saving the scratch."""
+    compile_ser = ScratchCompileSerializer(data=data, context={"scratch": scratch})
+    compile_ser.is_valid(raise_exception=True)
+    partial = compile_ser.validated_data
+
+    scratch_context = None
+    if "compiler" in partial:
+        scratch.compiler = partial["compiler"]
+    if "compiler_flags" in partial:
+        scratch.compiler_flags = partial["compiler_flags"]
+    if "diff_flags" in partial:
+        scratch.diff_flags = partial["diff_flags"]
+    if "diff_label" in partial:
+        scratch.diff_label = partial["diff_label"]
+    if "source_code" in partial:
+        scratch.source_code = partial["source_code"] or ""
+    if "context" in partial:
+        scratch_context = partial["context"]
+    if "libraries" in partial:
+        scratch.libraries = partial["libraries"]
+
+    return CompilePartial(
+        scratch_context=scratch_context,
+        include_objects=partial["include_objects"],
+    )
+
+
+def get_target_elf(scratch: Scratch) -> bytes:
+    return bytes(scratch.target_assembly.elf_object)
+
+
+@dataclass(frozen=True)
+class DecompileInputs:
+    source_asm: str
+    compiler_id: str
+    context: str
+
+
+def get_decompile_inputs(scratch: Scratch, data: Any) -> DecompileInputs | None:
+    """Load decompilation inputs; return None for object-file targets."""
+    source_asm = scratch.target_assembly.source_asm
+    if source_asm is None:
+        return None
+
+    decompile_ser = ScratchDecompileSerializer(data=data, context={"scratch": scratch})
+    decompile_ser.is_valid(raise_exception=True)
+    partial = decompile_ser.validated_data
+
+    context = partial.get(
+        "context", scratch.context_fk.text if scratch.context_fk else ""
+    )
+    if not isinstance(context, str):
+        context = str(context)
+
+    return DecompileInputs(
+        source_asm=source_asm.data,
+        compiler_id=partial.get("compiler", scratch.compiler),
+        context=context,
+    )
+
+
+def create_fork(
+    parent: Scratch, request_data: dict[str, Any], request: Request
+) -> Scratch:
+    parent_data = ScratchSerializer(parent, context={"request": request}).data
+    fork_data = {**parent_data, **request_data}
+
+    ser = ScratchSerializer(data=fork_data, context={"request": request})
+    ser.is_valid(raise_exception=True)
+
+    libraries = ser.validated_data["libraries"]
+    return ser.save(
+        parent=parent,
+        owner=request.profile,
+        target_assembly=parent.target_assembly,
+        platform=parent.platform,
+        libraries=libraries,
+    )
+
+
+def resolve_source_extension(compiler_id: str, compiler_flags: str) -> str:
+    try:
+        compiler = get_cromper_client().get_compiler_by_id(compiler_id)
+        return compiler.resolve_language(compiler_flags).extension
+    except (CromperError, ValueError):
+        logger.warning(
+            "Could not resolve language for export; falling back to .c",
+            exc_info=True,
+        )
+        return "c"
+
+
+def build_export_response(
+    scratch: Scratch, request: Request, compiled_object: bytes | None
+) -> HttpResponse:
+    metadata = ScratchSerializer(scratch, context={"request": request}).data
+    metadata.pop("source_code")
+    metadata.pop("context")
+    src_ext = resolve_source_extension(scratch.compiler, scratch.compiler_flags)
+
+    zip_bytes = io.BytesIO()
+    with zipfile.ZipFile(
+        zip_bytes, mode="w", compression=zipfile.ZIP_DEFLATED
+    ) as zip_f:
+        zip_f.writestr("metadata.json", json.dumps(metadata, indent=4))
+        source_asm = scratch.target_assembly.source_asm
+        if source_asm is not None:
+            zip_f.writestr("target.s", source_asm.data)
+        zip_f.writestr("target.o", bytes(scratch.target_assembly.elf_object))
+        zip_f.writestr(f"code.{src_ext}", scratch.source_code)
+        if scratch.context_fk and scratch.context_fk.text:
+            zip_f.writestr(f"ctx.{src_ext}", scratch.context_fk.text)
+        if compiled_object:
+            zip_f.writestr("current.o", compiled_object)
+
+    # Prevent possible header injection attacks
+    safe_name = re.sub(r"[^a-zA-Z0-9_:]", "_", scratch.name)[:64]
+    response = HttpResponse(
+        zip_bytes.getvalue(),
+        headers={
+            "Content-Type": "application/zip",
+            "Content-Disposition": f"attachment; filename={safe_name}.zip",
+        },
+    )
+    if scratch.last_updated is not None:
+        response.headers["Last-Modified"] = http_date(
+            int(scratch.last_updated.timestamp())
+        )
+    return response
+
+
 @method_decorator(globally_cacheable(max_age=5, stale_while_revalidate=1), name="list")
 @method_decorator(globally_cacheable(max_age=1), name="retrieve")
 class ScratchViewSet(
@@ -334,7 +553,7 @@ class ScratchViewSet(
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
     mixins.ListModelMixin,
-    GenericViewSet,  # type: ignore
+    GenericViewSet,
 ):
     match_percent = Case(
         When(max_score__lte=0, then=Value(0.0)),
@@ -376,10 +595,8 @@ class ScratchViewSet(
     def create(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         scratch = create_scratch(request.data)
 
-        return Response(
-            ClaimableScratchSerializer(scratch, context={"request": request}).data,
-            status=status.HTTP_201_CREATED,
-        )
+        data = get_claimable_scratch_data(scratch, request)
+        return Response(data, status=status.HTTP_201_CREATED)
 
     # TODO: possibly move this logic into ScratchSerializer.save method
     def update(self, request: Any, *args: Any, **kwargs: Any) -> Response:
@@ -399,9 +616,8 @@ class ScratchViewSet(
 
         if update_needs_recompile(request.data):
             compile_scratch_update_score(scratch)
-            return Response(
-                ScratchSerializer(scratch, context={"request": request}).data
-            )
+            data = get_scratch_data(scratch, request)
+            return Response(data)
 
         return response
 
@@ -426,27 +642,9 @@ class ScratchViewSet(
         include_objects = False
         scratch_context = None
         if request.method == "POST":
-            compile_ser = ScratchCompileSerializer(
-                data=request.data, context={"scratch": scratch}
-            )
-            compile_ser.is_valid(raise_exception=True)
-            partial = compile_ser.validated_data
-
-            if "compiler" in partial:
-                scratch.compiler = partial["compiler"]
-            if "compiler_flags" in partial:
-                scratch.compiler_flags = partial["compiler_flags"]
-            if "diff_flags" in partial:
-                scratch.diff_flags = partial["diff_flags"]
-            if "diff_label" in partial:
-                scratch.diff_label = partial["diff_label"]
-            if "source_code" in partial:
-                scratch.source_code = partial["source_code"] or ""
-            if "context" in partial:
-                scratch_context = partial["context"]
-            if "libraries" in partial:
-                scratch.libraries = partial["libraries"]
-            include_objects = partial["include_objects"]
+            partial = apply_compile_partial(scratch, request.data)
+            scratch_context = partial.scratch_context
+            include_objects = partial.include_objects
 
         compilation = compile_scratch(scratch, context=scratch_context)
         diff = diff_compilation(scratch, compilation)
@@ -460,7 +658,7 @@ class ScratchViewSet(
         if diff.errors:
             compiler_output += diff.errors + "\n"
 
-        response = {
+        response: dict[str, Any] = {
             "diff_output": diff.result,
             "compiler_output": compiler_output,
             "success": compilation.elf_object is not None
@@ -472,9 +670,8 @@ class ScratchViewSet(
             def to_base64(obj: bytes) -> str:
                 return base64.b64encode(obj).decode("utf-8")
 
-            response["left_object"] = to_base64(
-                bytes(scratch.target_assembly.elf_object)
-            )
+            target_elf = get_target_elf(scratch)
+            response["left_object"] = to_base64(target_elf)
             response["right_object"] = to_base64(compilation.elf_object)
 
         return Response(response)
@@ -482,35 +679,24 @@ class ScratchViewSet(
     @action(detail=True, methods=["POST"])
     def decompile(self, request: Request, pk: str) -> Response:
         scratch: Scratch = self.get_object()
-        if scratch.target_assembly.source_asm is None:
+        inputs = get_decompile_inputs(scratch, request.data)
+        if inputs is None:
             return Response(
                 {
                     "decompilation": "This scratch cannot currently be run through the decompiler because it was created via object file."
                 }
             )
 
-        decompile_ser = ScratchDecompileSerializer(
-            data=request.data, context={"scratch": scratch}
-        )
-        decompile_ser.is_valid(raise_exception=True)
-        partial = decompile_ser.validated_data
-
-        context = partial.get(
-            "context", scratch.context_fk.text if scratch.context_fk else ""
-        )
-        if not isinstance(context, str):
-            context = str(context)
-        compiler_id = partial.get("compiler", scratch.compiler)
-
-        cromper_client = get_cromper_client()
         try:
-            decompilation = cromper_client.decompile(
+            decompilation = get_cromper_client().decompile(
                 platform_id=scratch.platform,
-                compiler_id=compiler_id,
-                asm=scratch.target_assembly.source_asm.data,
+                compiler_id=inputs.compiler_id,
+                asm=inputs.source_asm,
                 default_source_code="",
-                context=context,
+                context=inputs.context,
             )
+        except CromperBusyError as e:
+            return Response({"decompilation": e.detail})
         except (CromperUnavailableError, CromperTimeoutError):
             return Response(
                 {
@@ -570,74 +756,24 @@ class ScratchViewSet(
         else:
             request_data = {}
 
-        parent_data = ScratchSerializer(parent, context={"request": request}).data
-        fork_data = {**parent_data, **request_data}
-
-        ser = ScratchSerializer(data=fork_data, context={"request": request})
-        ser.is_valid(raise_exception=True)
-
-        libraries = ser.validated_data["libraries"]
-        new_scratch = ser.save(
-            parent=parent,
-            owner=request.profile,
-            target_assembly=parent.target_assembly,
-            platform=parent.platform,
-            libraries=libraries,
-        )
+        new_scratch = create_fork(parent, request_data, request)
 
         compile_scratch_update_score(new_scratch)
 
-        return Response(
-            ScratchSerializer(new_scratch, context={"request": request}).data,
-            status=status.HTTP_201_CREATED,
-        )
+        data = get_scratch_data(new_scratch, request)
+        return Response(data, status=status.HTTP_201_CREATED)
 
     @action(detail=True)
     @scratch_condition
     def export(self, request: Request, pk: str) -> HttpResponse:
         scratch: Scratch = self.get_object()
 
-        metadata = ScratchSerializer(scratch, context={"request": request}).data
-        metadata.pop("source_code")
-        metadata.pop("context")
+        compiled_object = None
+        if request.GET.get("target_only") != "1":
+            compilation = compile_scratch(scratch)
+            compiled_object = compilation.elf_object
 
-        zip_bytes = io.BytesIO()
-        with zipfile.ZipFile(
-            zip_bytes, mode="w", compression=zipfile.ZIP_DEFLATED
-        ) as zip_f:
-            zip_f.writestr("metadata.json", json.dumps(metadata, indent=4))
-            if scratch.target_assembly.source_asm is not None:
-                zip_f.writestr("target.s", scratch.target_assembly.source_asm.data)
-            zip_f.writestr("target.o", scratch.target_assembly.elf_object)
-
-            try:
-                compiler = get_cromper_client().get_compiler_by_id(scratch.compiler)
-                src_ext = compiler.resolve_language(scratch.compiler_flags).extension
-            except (CromperError, ValueError):
-                logger.warning(
-                    "Could not resolve language for export; falling back to .c",
-                    exc_info=True,
-                )
-                src_ext = "c"
-            zip_f.writestr(f"code.{src_ext}", scratch.source_code)
-            if scratch.context_fk and scratch.context_fk.text:
-                zip_f.writestr(f"ctx.{src_ext}", scratch.context_fk.text)
-
-            if request.GET.get("target_only") != "1":
-                compilation = compile_scratch(scratch)
-                if compilation.elf_object:
-                    zip_f.writestr("current.o", compilation.elf_object)
-
-        # Prevent possible header injection attacks
-        safe_name = re.sub(r"[^a-zA-Z0-9_:]", "_", scratch.name)[:64]
-
-        return HttpResponse(
-            zip_bytes.getvalue(),
-            headers={
-                "Content-Type": "application/zip",
-                "Content-Disposition": f"attachment; filename={safe_name}.zip",
-            },
-        )
+        return build_export_response(scratch, request, compiled_object)
 
     @action(detail=True)
     def family(self, request: Request, pk: str) -> Response:
