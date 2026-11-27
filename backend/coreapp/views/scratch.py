@@ -6,22 +6,32 @@ import logging
 import re
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import django_filters
+from adrf.mixins import (
+    CreateModelMixin,
+    DestroyModelMixin,
+    ListModelMixin,
+    RetrieveModelMixin,
+    UpdateModelMixin,
+)
+from adrf.viewsets import GenericViewSet
+from asgiref.sync import sync_to_async
 from django.core.files import File
 from django.db.models import Case, F, FloatField, Value, When
 from django.db.models.functions import Cast
 from django.db.models.query import QuerySet
 from django.http import HttpResponse, QueryDict
+from django.utils import timezone
+from django.utils.cache import get_conditional_response
 from django.utils.decorators import method_decorator
 from django.utils.http import http_date
-from rest_framework import filters, mixins, serializers, status
+from rest_framework import filters, serializers, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
-from rest_framework.viewsets import GenericViewSet
 
 from ..compiler_utils import Compiler, Platform, filter_compiler_flags
 from ..cromper_client import (
@@ -98,7 +108,7 @@ def cache_object(platform_arch: str, file: File[Any]) -> Assembly:
     return assembly
 
 
-# Snapshot lazy ORM relations before passing values to Cromper.
+# Snapshot lazy ORM relations in sync helpers before calling Cromper asynchronously.
 @dataclass(frozen=True)
 class CompileInputs:
     compiler_id: str
@@ -123,10 +133,12 @@ def get_compile_inputs(scratch: Scratch, context: str | None = None) -> CompileI
     )
 
 
-def compile_scratch(scratch: Scratch, context: str | None = None) -> CompilationResult:
-    inputs = get_compile_inputs(scratch, context)
+async def compile_scratch(
+    scratch: Scratch, context: str | None = None
+) -> CompilationResult:
+    inputs = await sync_to_async(get_compile_inputs)(scratch, context)
     try:
-        return get_cromper_client().compile_code(
+        return await get_cromper_client().compile_code(
             compiler_id=inputs.compiler_id,
             compiler_flags=inputs.compiler_flags,
             code=inputs.source_code,
@@ -162,13 +174,13 @@ def get_diff_inputs(scratch: Scratch) -> DiffInputs:
     )
 
 
-def diff_compilation(
+async def diff_compilation(
     scratch: Scratch,
     compilation: CompilationResult,
 ) -> DiffResult:
-    inputs = get_diff_inputs(scratch)
+    inputs = await sync_to_async(get_diff_inputs)(scratch)
     try:
-        return get_cromper_client().diff(
+        return await get_cromper_client().diff(
             platform_id=inputs.platform_id,
             target_elf=inputs.target_elf,
             compiled_elf=compilation.elf_object,
@@ -204,17 +216,17 @@ def update_scratch_score(
         update_best_forks_for_scratch(scratch)
 
 
-def compile_scratch_update_score(
+async def compile_scratch_update_score(
     scratch: Scratch,
 ) -> None:
     """
     Initialize the scratch's score and ignore errors should they occur
     """
 
-    compilation = compile_scratch(scratch)
+    compilation = await compile_scratch(scratch)
     try:
-        diff = diff_compilation(scratch, compilation)
-        update_scratch_score(scratch, diff)
+        diff = await diff_compilation(scratch, compilation)
+        await sync_to_async(update_scratch_score)(scratch, diff)
     except Exception:
         logger.exception("Failed to compile and score scratch")
 
@@ -232,6 +244,24 @@ def scratch_last_modified(
 
 
 scratch_condition = condition(last_modified_func=scratch_last_modified)
+
+
+def conditional_response(
+    request: Request,
+    last_modified: datetime | None,
+) -> HttpResponse | None:
+    """Avoid condition()'s synchronous ORM callback by using a loaded timestamp."""
+    if last_modified is None:
+        return None
+
+    if not timezone.is_aware(last_modified):
+        last_modified = timezone.make_aware(last_modified, UTC)
+    timestamp = int(last_modified.timestamp())
+
+    response = get_conditional_response(request, last_modified=timestamp)
+    if response is not None:
+        response.headers["Last-Modified"] = http_date(timestamp)
+    return response
 
 
 def is_contentful_asm(asm: Asm | None) -> bool:
@@ -349,16 +379,18 @@ def save_new_scratch(
     )
 
 
-def create_scratch(data: dict[str, Any]) -> Scratch:
-    inputs = validate_create_request(data)
+async def create_scratch(data: dict[str, Any]) -> Scratch:
+    inputs = await sync_to_async(validate_create_request)(data)
 
     asm: Asm | None = None
     if inputs.target_obj:
-        assembly = cache_object(inputs.platform.arch, inputs.target_obj)
+        assembly = await sync_to_async(cache_object)(
+            inputs.platform.arch, inputs.target_obj
+        )
     else:
-        asm = get_db_asm(inputs.target_asm)
-        asm_result = get_cromper_client().assemble_asm(inputs.platform.id, asm)
-        assembly = get_or_create_assembly(asm, asm_result)
+        asm = await sync_to_async(get_db_asm)(inputs.target_asm)
+        asm_result = await get_cromper_client().assemble_asm(inputs.platform.id, asm)
+        assembly = await sync_to_async(get_or_create_assembly)(asm, asm_result)
 
     source_code = inputs.source_code
     if asm is not None and not source_code:
@@ -366,7 +398,7 @@ def create_scratch(data: dict[str, Any]) -> Scratch:
             f"void {inputs.diff_label or 'func'}(void) {{\n    // ...\n}}\n"
         )
         try:
-            source_code = get_cromper_client().decompile(
+            source_code = await get_cromper_client().decompile(
                 platform_id=inputs.platform.id,
                 compiler_id=inputs.compiler.id,
                 asm=asm.data,
@@ -381,9 +413,9 @@ def create_scratch(data: dict[str, Any]) -> Scratch:
             )
             source_code = default_source_code
 
-    scratch = save_new_scratch(inputs, assembly, source_code)
+    scratch = await sync_to_async(save_new_scratch)(inputs, assembly, source_code)
 
-    compile_scratch_update_score(scratch)
+    await compile_scratch_update_score(scratch)
 
     return scratch
 
@@ -453,7 +485,7 @@ class DecompileInputs:
 
 
 def get_decompile_inputs(scratch: Scratch, data: Any) -> DecompileInputs | None:
-    """Load decompilation inputs; return None for object-file targets."""
+    """Load inputs in the sync thread; return None for object-file targets."""
     source_asm = scratch.target_assembly.source_asm
     if source_asm is None:
         return None
@@ -545,14 +577,14 @@ def build_export_response(
     return response
 
 
-@method_decorator(globally_cacheable(max_age=5, stale_while_revalidate=1), name="list")
-@method_decorator(globally_cacheable(max_age=1), name="retrieve")
+@method_decorator(globally_cacheable(max_age=5, stale_while_revalidate=1), name="alist")
+@method_decorator(globally_cacheable(max_age=1), name="aretrieve")
 class ScratchViewSet(
-    mixins.CreateModelMixin,
-    mixins.DestroyModelMixin,
-    mixins.RetrieveModelMixin,
-    mixins.UpdateModelMixin,
-    mixins.ListModelMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    RetrieveModelMixin,
+    UpdateModelMixin,
+    ListModelMixin,
     GenericViewSet,
 ):
     match_percent = Case(
@@ -583,49 +615,59 @@ class ScratchViewSet(
     ordering_fields = ["creation_time", "last_updated", "score", "match_percent"]
 
     def get_serializer_class(self) -> type[serializers.ModelSerializer[Scratch]]:
-        if self.action == "list":
+        if self.action == "alist":
             return TerseScratchSerializer
         else:
             return ScratchSerializer
 
+    def alist(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        # The cache decorators require a sync handler; adrf offloads it to a thread.
+        return super().list(request, *args, **kwargs)
+
     @scratch_condition
-    def retrieve(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+    def aretrieve(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         return super().retrieve(request, *args, **kwargs)
 
-    def create(self, request: Any, *args: Any, **kwargs: Any) -> Response:
-        scratch = create_scratch(request.data)
+    async def acreate(self, request: Any, *args: Any, **kwargs: Any) -> Response:
+        scratch = await create_scratch(request.data)
 
-        data = get_claimable_scratch_data(scratch, request)
+        data = await sync_to_async(get_claimable_scratch_data)(scratch, request)
         return Response(data, status=status.HTTP_201_CREATED)
 
+    async def perform_aupdate(
+        self, serializer: serializers.BaseSerializer[Any]
+    ) -> None:
+        # adrf's default calls asave(); this project uses regular DRF serializers.
+        await sync_to_async(serializer.save)()
+
     # TODO: possibly move this logic into ScratchSerializer.save method
-    def update(self, request: Any, *args: Any, **kwargs: Any) -> Response:
+    async def aupdate(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         # Check permission
-        scratch = self.get_object()
+        scratch = await self.aget_object()
         if scratch.owner != request.profile:
-            response = self.retrieve(request, *args, **kwargs)
+            response = await sync_to_async(self.aretrieve)(request, *args, **kwargs)
             response.status_code = status.HTTP_403_FORBIDDEN
             return response
 
         match_override_was_enabled = scratch.match_override
-        response = super().update(request, *args, **kwargs)
-        scratch = self.get_object()
+        response = await super().aupdate(request, *args, **kwargs)
+        scratch = await self.aget_object()
 
         if match_override_was_enabled != scratch.match_override:
-            update_best_forks_for_scratch(scratch)
+            await sync_to_async(update_best_forks_for_scratch)(scratch)
 
         if update_needs_recompile(request.data):
-            compile_scratch_update_score(scratch)
-            data = get_scratch_data(scratch, request)
+            await compile_scratch_update_score(scratch)
+            data = await sync_to_async(get_scratch_data)(scratch, request)
             return Response(data)
 
         return response
 
-    def destroy(self, request: Any, *args: Any, **kwargs: Any) -> Response:
+    def adestroy(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         # Check permission
         scratch = self.get_object()
         if scratch.owner != request.profile and not request.profile.is_staff():
-            response = self.retrieve(request, *args, **kwargs)
+            response = self.aretrieve(request, *args, **kwargs)
             response.status_code = status.HTTP_403_FORBIDDEN
             return response
 
@@ -634,23 +676,23 @@ class ScratchViewSet(
         return response
 
     # POST on compile takes a partial and does not update the scratch's compilation status
-    @action(detail=True, methods=["GET", "POST"])
-    def compile(self, request: Request, pk: str) -> Response:
-        scratch: Scratch = self.get_object()
+    @action(detail=True, methods=["GET", "POST"])  # type: ignore[type-var]
+    async def compile(self, request: Request, pk: str) -> Response:
+        scratch: Scratch = await self.aget_object()
 
         # Apply partial
         include_objects = False
         scratch_context = None
         if request.method == "POST":
-            partial = apply_compile_partial(scratch, request.data)
+            partial = await sync_to_async(apply_compile_partial)(scratch, request.data)
             scratch_context = partial.scratch_context
             include_objects = partial.include_objects
 
-        compilation = compile_scratch(scratch, context=scratch_context)
-        diff = diff_compilation(scratch, compilation)
+        compilation = await compile_scratch(scratch, context=scratch_context)
+        diff = await diff_compilation(scratch, compilation)
 
         if request.method == "GET":
-            update_scratch_score(scratch, diff)
+            await sync_to_async(update_scratch_score)(scratch, diff)
 
         compiler_output = ""
         if compilation.errors:
@@ -670,16 +712,16 @@ class ScratchViewSet(
             def to_base64(obj: bytes) -> str:
                 return base64.b64encode(obj).decode("utf-8")
 
-            target_elf = get_target_elf(scratch)
+            target_elf = await sync_to_async(get_target_elf)(scratch)
             response["left_object"] = to_base64(target_elf)
             response["right_object"] = to_base64(compilation.elf_object)
 
         return Response(response)
 
-    @action(detail=True, methods=["POST"])
-    def decompile(self, request: Request, pk: str) -> Response:
-        scratch: Scratch = self.get_object()
-        inputs = get_decompile_inputs(scratch, request.data)
+    @action(detail=True, methods=["POST"])  # type: ignore[type-var]
+    async def decompile(self, request: Request, pk: str) -> Response:
+        scratch: Scratch = await self.aget_object()
+        inputs = await sync_to_async(get_decompile_inputs)(scratch, request.data)
         if inputs is None:
             return Response(
                 {
@@ -688,7 +730,7 @@ class ScratchViewSet(
             )
 
         try:
-            decompilation = get_cromper_client().decompile(
+            decompilation = await get_cromper_client().decompile(
                 platform_id=scratch.platform,
                 compiler_id=inputs.compiler_id,
                 asm=inputs.source_asm,
@@ -738,9 +780,9 @@ class ScratchViewSet(
 
         return Response({"success": True})
 
-    @action(detail=True, methods=["POST"])
-    def fork(self, request: Request, pk: str) -> Response:
-        parent: Scratch = self.get_object()
+    @action(detail=True, methods=["POST"])  # type: ignore[type-var]
+    async def fork(self, request: Request, pk: str) -> Response:
+        parent: Scratch = await self.aget_object()
 
         if not profile_can_own_scratch(request):
             return Response(
@@ -756,24 +798,29 @@ class ScratchViewSet(
         else:
             request_data = {}
 
-        new_scratch = create_fork(parent, request_data, request)
+        new_scratch = await sync_to_async(create_fork)(parent, request_data, request)
 
-        compile_scratch_update_score(new_scratch)
+        await compile_scratch_update_score(new_scratch)
 
-        data = get_scratch_data(new_scratch, request)
+        data = await sync_to_async(get_scratch_data)(new_scratch, request)
         return Response(data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True)
-    @scratch_condition
-    def export(self, request: Request, pk: str) -> HttpResponse:
-        scratch: Scratch = self.get_object()
+    @action(detail=True)  # type: ignore[type-var]
+    async def export(self, request: Request, pk: str) -> HttpResponse:
+        scratch: Scratch = await self.aget_object()
+
+        not_modified = conditional_response(request, scratch.last_updated)
+        if not_modified is not None:
+            return not_modified
 
         compiled_object = None
         if request.GET.get("target_only") != "1":
-            compilation = compile_scratch(scratch)
+            compilation = await compile_scratch(scratch)
             compiled_object = compilation.elf_object
 
-        return build_export_response(scratch, request, compiled_object)
+        return await sync_to_async(build_export_response)(
+            scratch, request, compiled_object
+        )
 
     @action(detail=True)
     def family(self, request: Request, pk: str) -> Response:
