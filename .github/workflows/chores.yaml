@@ -25,7 +25,13 @@ jobs:
         run: pip install uv==0.9.11
 
       - name: Update m2c & asm-differ
-        run: cd cromper && uv lock --upgrade-package m2c --upgrade-package asm-differ
+        working-directory: cromper
+        run: |
+          for repo in https://github.com/matt-kempster/m2c.git https://github.com/simonlindholm/asm-differ.git; do
+            revision="$(git ls-remote --exit-code "$repo" HEAD | cut -f1)"
+            sed -i -E "s|(${repo}@)[0-9a-f]{40}|\1${revision}|" pyproject.toml
+          done
+          uv lock --upgrade-package m2c --upgrade-package asm-differ
 
       - name: Generate PR summary
         id: pr-summary
