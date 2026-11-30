@@ -29,9 +29,10 @@ jobs:
         run: |
           for repo in https://github.com/matt-kempster/m2c.git https://github.com/simonlindholm/asm-differ.git; do
             revision="$(git ls-remote --exit-code "$repo" HEAD | cut -f1)"
-            sed -i -E "s|(${repo}@)[0-9a-f]{40}|\1${revision}|" pyproject.toml
+            sed -i -E "s|(${repo}@)[0-9a-f]{40}|\1${revision}|" pyproject.toml ../integration_tests/pyproject.toml
           done
           uv lock --upgrade-package m2c --upgrade-package asm-differ
+          (cd ../integration_tests && uv lock)
 
       - name: Generate PR summary
         id: pr-summary
