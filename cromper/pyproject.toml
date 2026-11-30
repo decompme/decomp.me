@@ -12,8 +12,8 @@ dependencies = [
     "requests>=2.34.2",
     "python-dotenv>=1.2.3",
     "sentry-sdk>=2.69.1",
-    "m2c @ git+https://github.com/matt-kempster/m2c.git@1d1c4454a445326541305f83f2b0cb680a9ecb2d",
-    "asm-differ @ git+https://github.com/simonlindholm/asm-differ.git@f49f9b26a7b91f3da6c8d555a87218efb28bbea7",
+    "m2c @ git+https://github.com/matt-kempster/m2c.git@c632946b8cfbe8fce442b522dba92dfa72f1f317",
+    "asm-differ @ git+https://github.com/simonlindholm/asm-differ.git@0dd09af8f8008f1f880327cf0aca3b26d2562ea2",
     "pyyaml>=6.0.3",
 ]
 

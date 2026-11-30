@@ -9,7 +9,7 @@ resolution-markers = [
 [[package]]
 name = "asm-differ"
 version = "0.1.0"
-source = { git = "https://github.com/simonlindholm/asm-differ.git?rev=f49f9b26a7b91f3da6c8d555a87218efb28bbea7#f49f9b26a7b91f3da6c8d555a87218efb28bbea7" }
+source = { git = "https://github.com/simonlindholm/asm-differ.git?rev=0dd09af8f8008f1f880327cf0aca3b26d2562ea2#0dd09af8f8008f1f880327cf0aca3b26d2562ea2" }
 dependencies = [
     { name = "colorama" },
     { name = "cxxfilt" },
@@ -166,8 +166,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "asm-differ", git = "https://github.com/simonlindholm/asm-differ.git?rev=f49f9b26a7b91f3da6c8d555a87218efb28bbea7" },
-    { name = "m2c", git = "https://github.com/matt-kempster/m2c.git?rev=1d1c4454a445326541305f83f2b0cb680a9ecb2d" },
+    { name = "asm-differ", git = "https://github.com/simonlindholm/asm-differ.git?rev=0dd09af8f8008f1f880327cf0aca3b26d2562ea2" },
+    { name = "m2c", git = "https://github.com/matt-kempster/m2c.git?rev=c632946b8cfbe8fce442b522dba92dfa72f1f317" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.3.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.4.0" },
@@ -362,7 +362,7 @@ wheels = [
 [[package]]
 name = "m2c"
 version = "0.1.0"
-source = { git = "https://github.com/matt-kempster/m2c.git?rev=1d1c4454a445326541305f83f2b0cb680a9ecb2d#1d1c4454a445326541305f83f2b0cb680a9ecb2d" }
+source = { git = "https://github.com/matt-kempster/m2c.git?rev=c632946b8cfbe8fce442b522dba92dfa72f1f317#c632946b8cfbe8fce442b522dba92dfa72f1f317" }
 dependencies = [
     { name = "graphviz" },
 ]
