@@ -194,7 +194,8 @@ function Actions({
     deleteScratch,
     setDecompilationTabEnabled,
     tourTargetsEnabled = true,
-}: Props) {
+    setForkError,
+}: Props & { setForkError: (message: string | null) => void }) {
     const userIsYou = api.useUserIsYou();
     const forkScratch = api.useForkScratchAndGo(scratch);
     const saveScratchRequest = api.useSaveScratch(scratch);
@@ -221,13 +222,21 @@ function Actions({
     const forkCurrentScratch = async () => {
         if (isForking) return;
 
+        setForkError(null);
         setIsForking(true);
         try {
             await forkScratch();
-            saveCallback();
+        } catch (error) {
+            setForkError(
+                error instanceof api.ResponseError && error.message
+                    ? error.message
+                    : "Could not fork this scratch. Please try again.",
+            );
+            return;
         } finally {
             setIsForking(false);
         }
+        saveCallback();
     };
 
     const fuzzyShortcut = useShortcut(
@@ -385,6 +394,7 @@ export default function ScratchToolbar(props: Props) {
     const userIsYou = api.useUserIsYou();
     const isAdmin = api.useThisUserIsAdmin();
 
+    const [forkError, setForkError] = useState<string | null>(null);
     const [actionsLocation, inNavActionsRef] = useActionsLocation();
 
     return (
@@ -446,6 +456,7 @@ export default function ScratchToolbar(props: Props) {
                     >
                         <Actions
                             {...props}
+                            setForkError={setForkError}
                             tourTargetsEnabled={
                                 actionsLocation === ActionsLocation.IN_NAV
                             }
@@ -460,7 +471,19 @@ export default function ScratchToolbar(props: Props) {
                         "border-gray-6 border-b",
                     )}
                 >
-                    <Actions {...props} tourTargetsEnabled />
+                    <Actions
+                        {...props}
+                        setForkError={setForkError}
+                        tourTargetsEnabled
+                    />
+                </div>
+            )}
+            {forkError && (
+                <div
+                    role="alert"
+                    className="bg-red-3 px-3 py-2 text-red-12 text-sm"
+                >
+                    {forkError}
                 </div>
             )}
         </>

@@ -35,6 +35,8 @@ You can CTRL+C to stop tailing logs. If you want to stop the processes then runn
 
 ## Configuration
 
+Compose starts Redis at `redis://redis:6379/0` for per-IP limits on scratch creation and forks. Set `REDIS_URL` in the Compose environment to use another Redis instance. If Redis is unavailable, the backend allows requests to proceed.
+
 Compiler assets are managed by cromper. The download script processes all platforms by default; set a platform's `ENABLE_<PLATFORM>_SUPPORT` variable to `NO` to skip its compiler assets.
 
 To download assets for only one platform, pass its name with `--platforms`:
