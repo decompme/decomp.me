@@ -977,6 +977,12 @@ IDO60 = IDOCompiler(
     cc='"${COMPILER_DIR}"/usr/bin/qemu-irix -silent -L "${COMPILER_DIR}" "${COMPILER_DIR}/usr/lib/driver" -c -Xcpluscomm -G0 -non_shared -woff 649,838,712 -32 ${COMPILER_FLAGS} -o "${OUTPUT}" "${INPUT}"',
 )
 
+IDO62 = IDOCompiler(
+    id="ido5.3",
+    platform=N64,
+    cc='USR_LIB="${COMPILER_DIR}" "${COMPILER_DIR}/cc" -c -Xcpluscomm -G0 -non_shared -woff 649,838,712 -32 ${COMPILER_FLAGS} -o "${OUTPUT}" "${INPUT}"',
+)
+
 MIPS_PRO_744 = IDOCompiler(
     id="mips_pro_744",
     platform=N64,
@@ -1151,6 +1157,13 @@ IDO60_IRIX = IDOCompiler(
     platform=IRIX,
     cc='"${COMPILER_DIR}"/usr/bin/qemu-irix -silent -L "${COMPILER_DIR}" "${COMPILER_DIR}/usr/lib/driver" -c -Xcpluscomm -G0 -non_shared -woff 649,838,712 -32 ${COMPILER_FLAGS} -o "${OUTPUT}" "${INPUT}"',
     base_compiler=IDO60,
+)
+
+IDO62_IRIX = IDOCompiler(
+    id="ido6.2_irix",
+    platform=IRIX,
+    cc='USR_LIB="${COMPILER_DIR}" "${COMPILER_DIR}/cc" -c -Xcpluscomm -G0 -non_shared -woff 649,838,712 -32 ${COMPILER_FLAGS} -o "${OUTPUT}" "${INPUT}"',
+    base_compiler=IDO62,
 )
 
 IDO71_IRIX = IDOCompiler(
@@ -1898,6 +1911,7 @@ _all_compilers: list[Compiler] = [
     IDO53_CFRONT,
     IDO53_MIPSPRO62,
     IDO60,
+    IDO62,
     IDO71,
     IDO71_IRIX4,
     IDO71_IRIX4_CXX,
@@ -1923,6 +1937,7 @@ _all_compilers: list[Compiler] = [
     IDO53_CFRONT_IRIX,
     IDO53PASCAL,
     IDO60_IRIX,
+    IDO62_IRIX,
     IDO71_IRIX,
     IDO71PASCAL,
     MIPS_PRO_744_IRIX,
