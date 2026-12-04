@@ -81,8 +81,8 @@ jobs:
             decompme_cromper \
               -c 'cd /cromper && \
               uv sync --locked --all-extras && \
-              uv run --locked compilers/download.py && \
-              uv run --locked libraries/download.py && \
+              uv run --locked compilers/download.py --fail-on-error && \
+              uv run --locked libraries/download.py --fail-on-error && \
               uv run --locked pytest'
 
   docker_compose_test:
@@ -95,8 +95,8 @@ jobs:
       - name: Fetch compilers and libraries
         run: |
           python3 -m pip install requests
-          python3 cromper/compilers/download.py
-          python3 cromper/libraries/download.py
+          python3 cromper/compilers/download.py --fail-on-error
+          python3 cromper/libraries/download.py --fail-on-error
           export USER_1000=$(getent passwd 1000 | cut -d: -f1)
           sudo chown -R "${USER_1000}:${USER_1000}" cromper/compilers cromper/libraries
 

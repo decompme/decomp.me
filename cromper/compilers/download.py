@@ -106,7 +106,7 @@ def get_compiler_raw(
         )
         if remote_image_digest is None:
             logger.error("%s not found in registry!", docker_image)
-            return None
+            return False
 
     compiler_dir = compilers_dir / platform_id / compiler_id
     image_digest = compiler_dir / ".image_digest"
@@ -143,7 +143,8 @@ def get_compiler_raw(
     getter = requests if session is None else session
     resp = getter.get(image_url, headers=headers, timeout=10)
     if resp.status_code != 200:
-        return None
+        logger.error("Failed to download %s: HTTP %s", image_url, resp.status_code)
+        return False
     data = resp.json()
 
     # Grab the first image manifest, and download it.
@@ -162,7 +163,8 @@ def get_compiler_raw(
     )
     resp = getter.get(url, headers=headers, timeout=10)
     if resp.status_code != 200:
-        return None
+        logger.error("Failed to download %s: HTTP %s", url, resp.status_code)
+        return False
     data = resp.json()
 
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -254,7 +256,8 @@ class DownloadThread(threading.Thread):
             try:
                 self.process_item(item)
             except Exception as e:
-                logger.error("Exception thrown while processing item: %s", e)
+                logger.error("Failed to download %s: %s", item, e)
+                self.results_queue.put(False)
             finally:
                 self.download_queue.task_done()
 
@@ -276,6 +279,11 @@ class DownloadThread(threading.Thread):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="Exit with status 1 if any download fails",
+    )
     parser.add_argument(
         "--force",
         help="Force (re)downloading of compilers",
@@ -400,6 +408,8 @@ def main():
         len(results),
         (end - start).total_seconds(),
     )
+    if args.fail_on_error and False in results:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
