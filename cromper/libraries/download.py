@@ -157,6 +157,11 @@ def get_library(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="Exit with status 1 if any download fails",
+    )
+    parser.add_argument(
         "--force",
         help="Force (re)downloading of libraries",
         action="store_true",
@@ -224,6 +229,8 @@ def main():
         len(to_download),
         (end - start).total_seconds(),
     )
+    if args.fail_on_error and False in results:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
