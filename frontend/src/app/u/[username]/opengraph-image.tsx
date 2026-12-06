@@ -57,7 +57,7 @@ function ChartRow({
                 <div tw={`bg-purple-500 w-[${width}%]`} />
             </div>
 
-            <div tw="flex text-3xl">{count.toLocaleString("en-US")}</div>
+            <div tw="flex text-3xl">{count.toLocaleString()}</div>
         </div>
     );
 }
@@ -103,7 +103,7 @@ export default async function UserOG({
     }
 
     const maxDigits = Math.max(
-        ...top.map((s) => s.count.toLocaleString("en-US").length),
+        ...top.map((s) => s.count.toLocaleString().length),
     );
     const chartWidth =
         maxDigits < 3
@@ -141,7 +141,7 @@ export default async function UserOG({
                     />
                     <div tw="flex flex-col ml-10 justify-center">
                         <div tw={`flex ${size}`}>{name}</div>
-                        <div tw="flex mt-5">{`${total.toLocaleString("en-US")} ${scratches}`}</div>
+                        <div tw="flex mt-5">{`${total.toLocaleString()} ${scratches}`}</div>
                     </div>
                 </div>
 

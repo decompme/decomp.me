@@ -301,7 +301,7 @@ function MountedSearch({ className }: { className?: string }) {
                                                 />
                                             </span>
                                             {preset.num_scratches > 1
-                                                ? `${preset.num_scratches.toLocaleString("en-US")} scratches`
+                                                ? `${preset.num_scratches.toLocaleString()} scratches`
                                                 : preset.num_scratches > 0
                                                   ? `${preset.num_scratches} scratch`
                                                   : "No scratches"}

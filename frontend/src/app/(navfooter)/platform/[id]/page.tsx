@@ -36,7 +36,7 @@ export async function generateMetadata(props: {
     description +=
         scratch_count.num_scratches === 0
             ? "currently no "
-            : `${scratch_count.num_scratches.toLocaleString("en-US")} `;
+            : `${scratch_count.num_scratches.toLocaleString()} `;
     description +=
         scratch_count.num_scratches === 1 ? "scratch " : "scratches ";
     description += "for this platform.";
@@ -83,7 +83,7 @@ export default async function Page(props: { params: Promise<{ id: number }> }) {
                     url={`/scratch?platform=${platform.id}&page_size=20&has_owner=true`}
                     item={ScratchItemPlatformList}
                     isSortable={true}
-                    title={`Scratches (${scratch_count.num_scratches.toLocaleString("en-US")})`}
+                    title={`Scratches (${scratch_count.num_scratches.toLocaleString()})`}
                 />
             </section>
         </main>

@@ -37,7 +37,7 @@ export default function AnonymousProfile({ id }: { id: string }) {
             </header>
             <section className="mt-4">
                 <div className="mb-2 font-medium text-lg tracking-tight">
-                    Scratches ({user.num_scratches.toLocaleString("en-US")})
+                    Scratches ({user.num_scratches.toLocaleString()})
                 </div>
                 <ScratchList
                     url={`/users/anonymous/${id}/scratches?page_size=20`}

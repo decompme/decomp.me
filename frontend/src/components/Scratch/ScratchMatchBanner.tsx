@@ -40,7 +40,7 @@ export default function ScratchMatchBanner({
 
     const message = isMatch
         ? `${subject} matched this scratch elsewhere. `
-        : `${subject} a better scoring scratch elsewhere. The improved score is ${match.score.toLocaleString("en-US")}${percentString}. `;
+        : `${subject} a better scoring scratch elsewhere. The improved score is ${match.score.toLocaleString()}${percentString}. `;
 
     return (
         <DismissableBanner color={isMatch ? "#951fd9" : "#4273e1"}>

@@ -31,7 +31,7 @@ export async function generateMetadata(props: {
     description +=
         preset.num_scratches === 0
             ? "currently no "
-            : `${preset.num_scratches.toLocaleString("en-US")} `;
+            : `${preset.num_scratches.toLocaleString()} `;
     description += preset.num_scratches === 1 ? "scratch " : "scratches ";
     description += "that use this preset.";
 
@@ -76,7 +76,7 @@ export default async function Page(props: { params: Promise<{ id: number }> }) {
                     url={`/scratch?preset=${preset.id}&page_size=20&has_owner=true`}
                     item={ScratchItemPresetList}
                     isSortable={true}
-                    title={`Scratches (${preset.num_scratches.toLocaleString("en-US")})`}
+                    title={`Scratches (${preset.num_scratches.toLocaleString()})`}
                 />
             </section>
         </main>

@@ -66,7 +66,7 @@ export default function Profile({ user }: { user: ScratchUser }) {
                     <Tab
                         key={id}
                         tabKey={id}
-                        label={`Scratches (${user.num_scratches.toLocaleString("en-US")})`}
+                        label={`Scratches (${user.num_scratches.toLocaleString()})`}
                     >
                         {() => <ScratchesTab user={user} />}
                     </Tab>
@@ -76,7 +76,7 @@ export default function Profile({ user }: { user: ScratchUser }) {
                     <Tab
                         key={id}
                         tabKey={id}
-                        label={`Presets (${user.num_presets.toLocaleString("en-US")})`}
+                        label={`Presets (${user.num_presets.toLocaleString()})`}
                     >
                         {() => <PresetsTab user={user} />}
                     </Tab>
