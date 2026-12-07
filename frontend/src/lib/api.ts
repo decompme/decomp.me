@@ -7,6 +7,7 @@ import { resolveCompilersResponse } from "./api/compilerFlags";
 import {
     get,
     getPublic,
+    ignoreRateLimit,
     patch,
     post,
     RequestFailedError,
@@ -15,6 +16,7 @@ import {
 import {
     buildScratchCompileRequest,
     buildScratchSavePatch,
+    compilationFromError,
     isScratchSaved,
 } from "./api/scratchState";
 import type {
@@ -225,7 +227,6 @@ export function useCompilation(
         }),
     );
     const compilation = compilationState.compilation;
-    const [isCompilationOld, setIsCompilationOld] = useState(false);
     const [queuedCompile, setQueuedCompile] = useState(false);
     const sUrl = scratchUrl(scratch);
     const hasInitialized = useRef(false);
@@ -255,10 +256,12 @@ export function useCompilation(
                 `${scratchUrl(scratch)}/compile`,
                 buildScratchCompileRequest(savedScratch, scratch),
             )
-                .then((compilation: Compilation) => {
-                    return compilation;
+                .catch((error) => {
+                    if (!(error instanceof ResponseError)) throw error;
+                    return compilationFromError(error);
                 })
-                .then((compilation: Compilation) => {
+                .then((compilation: Compilation | undefined) => {
+                    if (compilation === undefined) return;
                     setCompilationState({
                         compilation,
                         inputKey: requestInputKey,
@@ -270,29 +273,6 @@ export function useCompilation(
                     setIsCompiling(false);
                     if (runAgain) {
                         setQueuedCompile(true);
-                    } else {
-                        setIsCompilationOld(false);
-                    }
-                })
-                .catch((error) => {
-                    if (error instanceof ResponseError) {
-                        const compilerOutput =
-                            typeof error.json?.detail === "string"
-                                ? error.json.detail
-                                : JSON.stringify(error.json, null, 2) ||
-                                  `Compilation request failed (HTTP ${error.status})`;
-                        setCompilationState({
-                            compilation: {
-                                compiler_output: compilerOutput,
-                                diff_output: null,
-                                success: false,
-                                left_object: null,
-                                right_object: null,
-                            },
-                            inputKey: requestInputKey,
-                        });
-                    } else {
-                        return Promise.reject(error);
                     }
                 });
 
@@ -336,8 +316,6 @@ export function useCompilation(
                 return;
             }
 
-            setIsCompilationOld(true);
-
             if (autoRecompile) {
                 if (scratch && scratch.compiler !== "") {
                     debouncedCompile(true);
@@ -361,7 +339,9 @@ export function useCompilation(
         compile,
         debouncedCompile,
         isCompiling,
-        isCompilationOld,
+        isCompilationOld:
+            compilation !== null &&
+            compilationState.inputKey !== compileInputKey,
     };
 }
 
@@ -474,14 +454,17 @@ export function usePaginated<T>(
             setPrevious(null);
             setIsLoading(true);
 
-            fetchPage(url).then((page: Page<T>) => {
-                if (!isCurrent) return;
+            fetchPage(url)
+                .catch(ignoreRateLimit)
+                .then((page: Page<T> | undefined) => {
+                    if (!isCurrent) return;
+                    setIsLoading(false);
+                    if (!page) return;
 
-                setResults(page.results);
-                setNext(page.next);
-                setPrevious(page.previous);
-                setIsLoading(false);
-            });
+                    setResults(page.results);
+                    setNext(page.next);
+                    setPrevious(page.previous);
+                });
         }
 
         return () => {
@@ -494,10 +477,11 @@ export function usePaginated<T>(
 
         setIsLoading(true);
 
-        const data = await fetchPage(next);
+        const data = await fetchPage(next).catch(ignoreRateLimit);
+        setIsLoading(false);
+        if (!data) return;
         setResults((results) => [...results, ...data.results]);
         setNext(data.next);
-        setIsLoading(false);
     }, [fetchPage, next]);
 
     const loadPrevious = useCallback(async () => {
@@ -505,10 +489,11 @@ export function usePaginated<T>(
 
         setIsLoading(true);
 
-        const data = await fetchPage(previous);
+        const data = await fetchPage(previous).catch(ignoreRateLimit);
+        setIsLoading(false);
+        if (!data) return;
         setResults((results) => [...data.results, ...results]);
         setPrevious(data.previous);
-        setIsLoading(false);
     }, [fetchPage, previous]);
 
     return {

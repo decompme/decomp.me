@@ -53,17 +53,19 @@ export function PresetList({
                         {results.map((preset) => (
                             <Item hideIcon key={preset.id} preset={preset} />
                         ))}
-                        {results.length === 0 && emptyButtonLabel && (
-                            <li
-                                className={
-                                    "col-[span_var(--num-columns,_1)] mt-[0.5em] flex items-center justify-center opacity-70"
-                                }
-                            >
-                                <Link href="/new">
-                                    <Button>{emptyButtonLabel}</Button>
-                                </Link>
-                            </li>
-                        )}
+                        {results.length === 0 &&
+                            !hasNext &&
+                            emptyButtonLabel && (
+                                <li
+                                    className={
+                                        "col-[span_var(--num-columns,_1)] mt-[0.5em] flex items-center justify-center opacity-70"
+                                    }
+                                >
+                                    <Link href="/new">
+                                        <Button>{emptyButtonLabel}</Button>
+                                    </Link>
+                                </li>
+                            )}
                         {hasNext && (
                             <li
                                 className={
@@ -71,7 +73,7 @@ export function PresetList({
                                 }
                             >
                                 <AsyncButton onClick={loadNext}>
-                                    Show more
+                                    {results.length ? "Show more" : "Try again"}
                                 </AsyncButton>
                             </li>
                         )}

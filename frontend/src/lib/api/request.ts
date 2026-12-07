@@ -13,6 +13,8 @@ const CROMPER_BASE =
 
 type Json = any;
 
+export const RATE_LIMIT_EVENT = "api:rate-limit";
+
 const commonOpts: RequestInit = {
     credentials: "include",
     cache: "reload",
@@ -35,6 +37,11 @@ export class ResponseError extends Error {
         this.message = json?.detail;
         this.name = "ResponseError";
     }
+}
+
+/** A background read can keep its current data when the 429 toast is shown. */
+export function ignoreRateLimit(error: unknown): undefined {
+    if (!(error instanceof ResponseError && error.status === 429)) throw error;
 }
 
 export class RequestFailedError extends Error {
@@ -82,6 +89,13 @@ export async function errorHandledFetchJson(url: string, init?: RequestInit) {
         }
 
         throw error;
+    }
+
+    if (response.status === 429) {
+        if (typeof window !== "undefined") {
+            window.dispatchEvent(new Event(RATE_LIMIT_EVENT));
+        }
+        throw new ResponseError(response, { detail: "Too many requests" });
     }
 
     try {

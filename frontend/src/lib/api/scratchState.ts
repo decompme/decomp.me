@@ -1,4 +1,5 @@
-import type { Scratch } from "./types";
+import type { ResponseError } from "./request";
+import type { Compilation, Scratch } from "./types";
 
 const SCRATCH_SAVE_FIELDS = [
     "source_code",
@@ -106,5 +107,23 @@ export function buildScratchCompileRequest(
                 ? undefined
                 : local.context,
         include_objects: true,
+    };
+}
+
+export function compilationFromError(
+    error: Pick<ResponseError, "status" | "json">,
+): Compilation | undefined {
+    if (error.status === 429) return;
+
+    return {
+        compiler_output:
+            typeof error.json?.detail === "string"
+                ? error.json.detail
+                : JSON.stringify(error.json, null, 2) ||
+                  `Compilation request failed (HTTP ${error.status})`,
+        diff_output: null,
+        success: false,
+        left_object: null,
+        right_object: null,
     };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     buildScratchCompileRequest,
     buildScratchSavePatch,
+    compilationFromError,
     isScratchSaved,
     undefinedIfUnchanged,
 } from "./scratchState";
@@ -30,6 +31,29 @@ const scratch = (overrides: Partial<Scratch> = {}): Scratch => ({
     context: "typedef int s32;",
     diff_label: "func",
     ...overrides,
+});
+
+describe("scratch compile failures", () => {
+    it("produces no replacement compilation when the request is rate limited", () => {
+        expect(
+            compilationFromError({
+                status: 429,
+                json: { detail: "Too many requests" },
+            }),
+        ).toBeUndefined();
+    });
+
+    it("keeps diagnostics for other compile failures", () => {
+        expect(
+            compilationFromError({
+                status: 400,
+                json: { detail: "Invalid compiler flags" },
+            }),
+        ).toMatchObject({
+            success: false,
+            compiler_output: "Invalid compiler flags",
+        });
+    });
 });
 
 describe("scratch save state", () => {
