@@ -978,7 +978,7 @@ IDO60 = IDOCompiler(
 )
 
 IDO62 = IDOCompiler(
-    id="ido5.3",
+    id="ido6.2",
     platform=N64,
     cc='USR_LIB="${COMPILER_DIR}" "${COMPILER_DIR}/cc" -c -Xcpluscomm -G0 -non_shared -woff 649,838,712 -32 ${COMPILER_FLAGS} -o "${OUTPUT}" "${INPUT}"',
 )
