@@ -7,6 +7,8 @@ import unittest
 
 from cromper import platforms
 from cromper.compilers import (
+    EGCS1124,
+    EGCS1124C,
     GCC281PM,
     IDO53,
     MWCC_247_92,
@@ -34,15 +36,19 @@ def _make_compiler_test(compiler):
 
         wrapper = self.create_compiler_wrapper()
 
+        compiler_flags = ""
         code = "int func(void) { return 5; }"
-        if compiler.language == Language.PASCAL:
+        if compiler in (EGCS1124, EGCS1124C):
+            compiler_flags = '-O2 -DRESULT="2 + 3"'
+            code = "int func(void) { return RESULT; }"
+        elif compiler.language == Language.PASCAL:
             code = "function func(): integer; begin func := 5; end;"
         elif compiler.language == Language.ASSEMBLY:
             code = "nada"
 
         result = wrapper.compile_code(
             compiler=compiler,
-            compiler_flags="",
+            compiler_flags=compiler_flags,
             code=code,
             context="",
             libraries=[],
