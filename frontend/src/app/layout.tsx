@@ -1,3 +1,4 @@
+import ApiProvider from "./ApiProvider";
 import FaviconBlinker from "./FaviconBlinker";
 import ThemeProvider from "./ThemeProvider";
 
@@ -52,7 +53,7 @@ export default function RootLayout({
                 <FaviconBlinker />
             </head>
             <body className="flex flex-col bg-gray-1 font-sans text-gray-12 subpixel-antialiased">
-                {children}
+                <ApiProvider>{children}</ApiProvider>
             </body>
         </html>
     );

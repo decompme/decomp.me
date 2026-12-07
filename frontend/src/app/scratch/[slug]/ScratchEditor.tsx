@@ -101,7 +101,7 @@ function ScratchEditorInner({
                     return;
                 }
 
-                throw error;
+                api.ignoreRateLimit(error);
             });
 
         return () => {

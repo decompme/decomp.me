@@ -96,17 +96,19 @@ export default function ScratchList({
                                 showDeleteButton={showDeleteButtons}
                             />
                         ))}
-                        {results.length === 0 && emptyButtonLabel && (
-                            <li className={styles.button}>
-                                <Link href="/new">
-                                    <Button>{emptyButtonLabel}</Button>
-                                </Link>
-                            </li>
-                        )}
+                        {results.length === 0 &&
+                            !hasNext &&
+                            emptyButtonLabel && (
+                                <li className={styles.button}>
+                                    <Link href="/new">
+                                        <Button>{emptyButtonLabel}</Button>
+                                    </Link>
+                                </li>
+                            )}
                         {hasNext && (
                             <li className={styles.button}>
                                 <AsyncButton onClick={loadNext}>
-                                    Show more
+                                    {results.length ? "Show more" : "Try again"}
                                 </AsyncButton>
                             </li>
                         )}

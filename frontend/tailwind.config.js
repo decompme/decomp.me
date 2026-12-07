@@ -6,6 +6,7 @@ const COLOR_NAME_MAP = {
     gray: "mauve", // It's "grey", but whatever
     purple: "purple",
     red: "red",
+    amber: "amber",
     blue: "blue",
 };
 
