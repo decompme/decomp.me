@@ -4,8 +4,8 @@ services:
     environment:
       POSTGRES_USER: decompme
       POSTGRES_PASSWORD: decompme
-    ports:
-      - "5432:5432"
+    # ports:
+    #   - "5432:5432"
     volumes:
       - ./postgres:/var/lib/postgresql/data
       - ./pgdump:/pgdump
@@ -48,8 +48,8 @@ services:
     depends_on:
       cromper:
         condition: service_healthy
-    ports:
-      - "8888:8888"
+    # ports:
+    #   - "8888:8888"
     restart: unless-stopped
     volumes:
       - ./cromper-proxy/cromper-upstream.dev.conf:/etc/nginx/conf.d/runtime/cromper-upstream.conf:ro
@@ -71,9 +71,9 @@ services:
         condition: service_healthy
     environment:
       CROMPER_URL: http://cromper-proxy:8888
-    ports:
-      - "8000:8000"
-      - "5678:5678" # vscode debugger
+    # ports:
+    #   - "8000:8000"
+    #   - "5678:5678" # vscode debugger
     restart: unless-stopped
     volumes:
       - ./backend:/backend
@@ -92,8 +92,8 @@ services:
       API_BASE: /api
       INTERNAL_API_BASE: http://backend:8000/api
       INTERNAL_CROMPER_BASE: http://cromper-proxy:8888
-    ports:
-      - "8080:8080"
+    # ports:
+    #   - "8080:8080"
     restart: unless-stopped
     volumes:
       - ./frontend:/frontend
