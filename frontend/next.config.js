@@ -24,6 +24,10 @@ const publicImageCache = `public, max-age=${60 * 60 * 24}, stale-while-revalidat
 const publicCreditsPageCache = `public, s-maxage=${60 * 60}, stale-while-revalidate=${60 * 60 * 24}`;
 
 let app = {
+    agentRules: false,
+    experimental: {
+        agentUpgrade: false,
+    },
     async redirects() {
         return [
             {
