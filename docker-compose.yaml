@@ -1,4 +1,22 @@
 services:
+  redis:
+    image: redis:8.2.11-alpine
+    command:
+      [
+        "redis-server",
+        "--save", "",
+        "--appendonly", "no",
+        "--maxmemory", "64mb",
+        "--maxmemory-policy", "allkeys-lru",
+      ]
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   postgres:
     image: postgres:17
     environment:
@@ -71,6 +89,7 @@ services:
         condition: service_healthy
     environment:
       CROMPER_URL: http://cromper-proxy:8888
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     # ports:
     #   - "8000:8000"
     #   - "5678:5678" # vscode debugger

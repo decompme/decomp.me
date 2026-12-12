@@ -33,6 +33,7 @@ from ..decorators.cache import globally_cacheable
 from ..decorators.django import condition
 from ..filters.scratch import ScratchFilter
 from ..filters.search import NonEmptySearchFilter
+from ..kv import enforce_scratch_creation_limit
 from ..middleware import Request
 from ..models.best_fork import update_best_forks_for_scratch
 from ..models.preset import Preset
@@ -374,6 +375,7 @@ class ScratchViewSet(
         return super().retrieve(request, *args, **kwargs)
 
     def create(self, request: Any, *args: Any, **kwargs: Any) -> Response:
+        enforce_scratch_creation_limit(request)
         scratch = create_scratch(request.data)
 
         return Response(
@@ -554,6 +556,7 @@ class ScratchViewSet(
 
     @action(detail=True, methods=["POST"])
     def fork(self, request: Request, pk: str) -> Response:
+        enforce_scratch_creation_limit(request)
         parent: Scratch = self.get_object()
 
         if not profile_can_own_scratch(request):
