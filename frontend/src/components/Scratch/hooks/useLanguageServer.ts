@@ -42,7 +42,8 @@ export default function useLanguageServer(
         useState<(source: string) => Promise<void>>(undefined);
     const [saveContext, setSaveContext] =
         useState<(context: string) => Promise<void>>(undefined);
-    const languageServerCompartment = useRef(new Compartment());
+    const sourceLanguageServerCompartment = useRef(new Compartment());
+    const contextLanguageServerCompartment = useRef(new Compartment());
 
     useEffect(() => {
         if (!initialScratchState && languageId) {
@@ -135,28 +136,39 @@ export default function useLanguageServer(
         // TODO: return the codemirror extensions instead of hotpatching them in?
         // Given the async nature of the extension being ready, it'd require updating the Codemirror
         // component to support inserting extensions when the extension prop changes
-        sourceEditor.current?.dispatch({
-            effects: StateEffect.appendConfig.of(
-                languageServerCompartment.current.of(sourceLsExtension),
-            ),
-        });
-        contextEditor.current?.dispatch({
-            effects: StateEffect.appendConfig.of(
-                languageServerCompartment.current.of(contextLsExtension),
-            ),
-        });
+        const sourceView = sourceEditor.current;
+        const contextView = contextEditor.current;
+        const sourceCompartment = sourceLanguageServerCompartment.current;
+        const contextCompartment = contextLanguageServerCompartment.current;
+
+        if (sourceView) {
+            const effect =
+                sourceCompartment.get(sourceView.state) === undefined
+                    ? StateEffect.appendConfig.of(
+                          sourceCompartment.of(sourceLsExtension),
+                      )
+                    : sourceCompartment.reconfigure(sourceLsExtension);
+            sourceView.dispatch({ effects: effect });
+        }
+        if (contextView) {
+            const effect =
+                contextCompartment.get(contextView.state) === undefined
+                    ? StateEffect.appendConfig.of(
+                          contextCompartment.of(contextLsExtension),
+                      )
+                    : contextCompartment.reconfigure(contextLsExtension);
+            contextView.dispatch({ effects: effect });
+        }
 
         setSaveSource(() => _saveSource);
         setSaveContext(() => _saveContext);
 
         return () => {
-            const removeLanguageServer =
-                languageServerCompartment.current.reconfigure([]);
             sourceEditor.current?.dispatch({
-                effects: removeLanguageServer,
+                effects: sourceCompartment.reconfigure([]),
             });
             contextEditor.current?.dispatch({
-                effects: removeLanguageServer,
+                effects: contextCompartment.reconfigure([]),
             });
             setSaveSource(undefined);
             setSaveContext(undefined);
