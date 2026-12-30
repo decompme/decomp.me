@@ -175,7 +175,11 @@ COMMON_ARMCC_FLAGS = FlagClass(
     flags=[
         FlagSet(
             id="armcc_opt_level",
-            flags=["-O0", "-O1", "-O2", "-O3", "-Ospace", "-Otime"],
+            flags=["-O0", "-O1", "-O2", "-O3"],
+        ),
+        FlagSet(
+            id="armcc_opt_goal",
+            flags=["-Ospace", "-Otime"],
         ),
         LanguageFlagSet(
             id="armcc_language",
